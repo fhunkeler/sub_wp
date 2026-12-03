@@ -111,6 +111,10 @@ final class MailQueue
      */
     public static function jobs(): array
     {
+        // Une autre requête a pu écrire depuis la dernière lecture : le cache
+        // de la requête courante ne le sait pas.
+        wp_cache_delete(self::OPTION, 'options');
+
         $jobs = get_option(self::OPTION, []);
 
         return is_array($jobs) ? $jobs : [];
@@ -177,13 +181,34 @@ final class MailQueue
             return 0;
         }
 
+        global $wpdb;
+
+        // Un seul passage à la fois : le cron horaire, l'entretien quotidien et
+        // le bouton du bureau pouvaient vider la file ensemble, et envoyer deux
+        // fois le même lot. Verrou MySQL : il tombe de lui-même si la requête
+        // meurt en route.
+        $lock = $wpdb->prefix . 'sub_mail_queue';
+
+        if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) !== 1) {
+            return 0;
+        }
+
+        try {
+            return self::drain();
+        } finally {
+            $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
+    private static function drain(): int
+    {
         $jobs = self::jobs();
         $sent = 0;
         $now  = current_time('mysql');
 
         foreach ($jobs as $id => $job) {
             if (!empty($job['expires_at']) && (string) $job['expires_at'] <= $now) {
-                unset($jobs[$id]);
+                self::put($id, null);
 
                 Audit::log('mail_queue.expired', (string) ($job['context']['entity_type'] ?? 'system'), isset($job['context']['entity_id']) ? (int) $job['context']['entity_id'] : null, [
                     'template'  => $job['template'],
@@ -210,24 +235,43 @@ final class MailQueue
             $job['users'] = array_values(array_diff($job['users'], $batch));
 
             if ($job['users'] === []) {
-                unset($jobs[$id]);
+                self::put($id, null);
 
                 Audit::log('mail_queue.done', (string) ($job['context']['entity_type'] ?? 'system'), isset($job['context']['entity_id']) ? (int) $job['context']['entity_id'] : null, [
                     'template' => $job['template'],
                     'sent'     => $job['sent'],
                 ]);
             } else {
-                $jobs[$id] = $job;
+                // Enregistré lot par lot : une requête interrompue en cours de
+                // file ne fait pas repartir, au passage suivant, ce qui est déjà
+                // parti.
+                self::put($id, $job);
             }
+        }
 
-            // Enregistré lot par lot : une requête interrompue en cours de file
-            // ne fait pas repartir, au passage suivant, ce qui est déjà parti.
-            self::save($jobs);
+        return $sent;
+    }
+
+    /**
+     * Met à jour un seul lot, sur la file telle qu'elle est maintenant.
+     *
+     * Réécrire la copie lue au départ effaçait les lots ajoutés pendant les
+     * minutes d'envoi : l'organisateur avait lu « partira demain », et rien
+     * ne partait. Un lot annulé entre-temps n'est pas ressuscité.
+     *
+     * @param array<string, mixed>|null $job null pour retirer le lot
+     */
+    private static function put(string $id, ?array $job): void
+    {
+        $jobs = self::jobs();
+
+        if ($job === null) {
+            unset($jobs[$id]);
+        } elseif (isset($jobs[$id])) {
+            $jobs[$id] = $job;
         }
 
         self::save($jobs);
-
-        return $sent;
     }
 
     /**

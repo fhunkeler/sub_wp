@@ -111,6 +111,49 @@ $check('Le lendemain, il part en entier', MailQueue::process(true) === 3 && $sen
 $check('… et quitte la file', MailQueue::jobs() === []);
 
 // =============================================================================
+// 1 bis. Deux passages simultanés, et un lot ajouté pendant l'envoi
+// =============================================================================
+echo "\n--- Passages concurrents ---\n";
+
+global $wpdb;
+
+$setSent(248);
+Mailer::toUsersOrQueue(EmailTemplates::EVENT_ANNOUNCEMENT, $three, ['titre' => 'Sortie verrou'], $context, [], [
+    'atomic' => true, 'label' => 'Verrou',
+]);
+$setSent(0);
+$GLOBALS['sub_sent_mails'] = [];
+
+// Un autre passage tient la file : celui-ci ne doit rien envoyer.
+$other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$lock  = $wpdb->prefix . 'sub_mail_queue';
+$other->get_var($other->prepare('SELECT GET_LOCK(%s, 0)', $lock));
+$check('File déjà en cours de traitement : rien ne part',
+    MailQueue::process(true) === 0 && $sentCount() === 0 && count(MailQueue::jobs()) === 1);
+$other->get_var($other->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+
+// Un organisateur met une annonce en file pendant que la file se vide.
+$added = false;
+$during = static function ($short) use (&$added, $users, $context): mixed {
+    if (!$added) {
+        $added = true;
+        MailQueue::enqueue(EmailTemplates::EVENT_ANNOUNCEMENT, [$users[6]], ['titre' => 'Arrivée en route'], $context, [], [
+            'label' => 'Pendant l’envoi',
+        ]);
+    }
+
+    return $short;
+};
+add_filter('pre_wp_mail', $during, 1);
+$check('Le lot en attente part', MailQueue::process(true) === 3);
+remove_filter('pre_wp_mail', $during, 1);
+
+$left = array_values(MailQueue::jobs());
+$check('Le lot ajouté pendant l’envoi n’est pas effacé',
+    count($left) === 1 && $left[0]['label'] === 'Pendant l’envoi');
+delete_option(MailQueue::OPTION);
+
+// =============================================================================
 // 2. Plus gros qu'une journée entière : par tranches malgré tout
 // =============================================================================
 echo "\n--- Plus gros qu'une journée ---\n";

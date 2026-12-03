@@ -332,7 +332,7 @@ final class SiteMap
                 'key'        => Pages::MY_DOCUMENTS,
                 'template'   => 'page-espace-membre',
                 'legacy'     => ['mes-documents'],
-                'title'      => 'Mes documents',
+                'title'      => 'Mon certificat',
                 'parent'     => Pages::PROFILE,
                 'visibility' => Visibility::CONNECTED,
                 'menu'       => self::MENU_MEMBER,

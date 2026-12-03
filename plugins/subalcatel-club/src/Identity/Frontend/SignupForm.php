@@ -32,6 +32,8 @@ final class SignupForm
 {
     public const ACTION = 'sub_signup';
 
+    private const RETRY_PREFIX = 'sub_signup_retry_';
+
     public static function register(): void
     {
         add_shortcode('subalcatel_creer_compte', [self::class, 'render']);
@@ -165,11 +167,19 @@ final class SignupForm
         try {
             $userId = self::create();
         } catch (RuntimeException $e) {
+            // La saisie attend côté serveur, sous une clé sans signification :
+            // dans l'adresse, nom et courriel finissaient dans les journaux du
+            // serveur et l'historique du navigateur.
+            $retry = wp_generate_password(20, false, false);
+            set_transient(self::RETRY_PREFIX . $retry, [
+                'first_name' => self::posted('first_name'),
+                'last_name'  => self::posted('last_name'),
+                'email'      => self::posted('email'),
+            ], 10 * MINUTE_IN_SECONDS);
+
             wp_safe_redirect(add_query_arg([
-                'sub_error'  => rawurlencode($e->getMessage()),
-                'first_name' => rawurlencode(self::posted('first_name')),
-                'last_name'  => rawurlencode(self::posted('last_name')),
-                'email'      => rawurlencode(self::posted('email')),
+                'sub_error' => rawurlencode($e->getMessage()),
+                'sub_retry' => $retry,
             ], $back));
             exit;
         }
@@ -310,6 +320,19 @@ final class SignupForm
 
     private static function old(string $field): string
     {
-        return isset($_GET[$field]) ? sanitize_text_field(wp_unslash((string) $_GET[$field])) : '';
+        static $retry = null;
+
+        if ($retry === null) {
+            $key   = isset($_GET['sub_retry']) ? sanitize_key(wp_unslash((string) $_GET['sub_retry'])) : '';
+            $retry = $key !== '' ? get_transient(self::RETRY_PREFIX . $key) : false;
+            $retry = is_array($retry) ? $retry : [];
+
+            // Valable pour ce seul réaffichage.
+            if ($key !== '') {
+                delete_transient(self::RETRY_PREFIX . $key);
+            }
+        }
+
+        return sanitize_text_field((string) ($retry[$field] ?? ''));
     }
 }

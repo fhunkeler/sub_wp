@@ -97,71 +97,90 @@ final class ApplicationService
             throw new RuntimeException($account->reason);
         }
 
-        // Seconde porte : un dossier par personne et par campagne. Rien ne
-        // l'empêchait, et le bureau a vu arriver des doublons — un adhérent qui
-        // se croit mal enregistré redépose, et le trésorier se retrouve avec
-        // deux cotisations à rapprocher d'un seul chèque (retour du bureau,
-        // 17/09/2026). Pour corriger une saisie, on annule et on redépose : la
-        // place se libère, et le journal garde les deux gestes.
-        $standing = $this->currentFor($userId, $campaignId);
+        // Le contrôle « déjà un dossier » et l'insertion se font sous verrou :
+        // sans lui, un double clic ou deux onglets passaient tous deux le
+        // contrôle avant que le premier dossier n'existe.
+        // Préfixé : un verrou MySQL vaut pour tout le serveur, que d'autres
+        // sites partagent sur un hébergement mutualisé.
+        $lock = $this->prefix . 'application_' . $userId;
 
-        if ($standing !== null) {
-            throw new RuntimeException(sprintf(
-                'Vous avez déjà un dossier sur cette campagne (%s). '
-                . 'Annulez-le depuis « Mon adhésion » avant d’en déposer un autre.',
-                (string) $standing['reference']
-            ));
+        if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 10)', $lock)) !== 1) {
+            throw new RuntimeException('Un dépôt est déjà en cours. Réessayez dans un instant.');
         }
 
-        $plan = $this->campaigns->planBySlug($campaignId, $planSlug);
-        if ($plan === null) {
-            throw new RuntimeException('Plan inconnu pour cette campagne.');
+        try {
+            // Seconde porte : un dossier par personne et par campagne. Rien ne
+            // l'empêchait, et le bureau a vu arriver des doublons — un adhérent qui
+            // se croit mal enregistré redépose, et le trésorier se retrouve avec
+            // deux cotisations à rapprocher d'un seul chèque (retour du bureau,
+            // 17/09/2026). Pour corriger une saisie, on annule et on redépose : la
+            // place se libère, et le journal garde les deux gestes.
+            $standing = $this->currentFor($userId, $campaignId);
+
+            if ($standing !== null) {
+                throw new RuntimeException(sprintf(
+                    'Vous avez déjà un dossier sur cette campagne (%s). '
+                    . 'Annulez-le depuis « Mon adhésion » avant d’en déposer un autre.',
+                    (string) $standing['reference']
+                ));
+            }
+
+            $plan = $this->campaigns->planBySlug($campaignId, $planSlug);
+            if ($plan === null) {
+                throw new RuntimeException('Plan inconnu pour cette campagne.');
+            }
+
+            $campaign = $this->campaignRow($campaignId);
+            $options  = $this->campaigns->options($campaignId);
+            $rules    = $this->campaigns->discountRules($campaignId);
+
+            if (!PaymentMethods::isOffered($paymentMethod)) {
+                throw new RuntimeException('Choisissez un mode de règlement.');
+            }
+
+            // Options automatiques appliquées, cases décochées ramenées à « non »,
+            // réponses étrangères au plan écartées : ce qui suit — contrôle des
+            // obligatoires, calcul, archivage — travaille sur le même jeu.
+            $answers = PricingEngine::resolveAnswers($plan, $answers, $options);
+
+            // L'état civil et les coordonnées valent réponse obligatoire : sans eux,
+            // le dossier ne produit pas de licence, et le bureau court après.
+            $missing = ApplicantIdentity::missing($userId)
+                + $this->missingRequired($plan, $options, $answers);
+
+            if ($missing !== []) {
+                throw new IncompleteApplication($missing);
+            }
+
+            // Le prix qui fait foi est recalculé ici, jamais celui posté par le
+            // navigateur.
+            $quote = $this->pricing->calculate($plan, $answers, $options, $rules);
+
+            $inserted = $wpdb->insert("{$this->prefix}applications", [
+                'reference'      => $this->nextReference(),
+                'user_id'        => $userId,
+                'campaign_id'    => $campaignId,
+                'plan_id'        => $plan->id,
+                'status'         => self::STATUS_AWAITING_PAYMENT,
+                'total_amount'   => $quote->total(),
+                'payment_method' => $paymentMethod,
+                'valid_from'     => $campaign['valid_from'],
+                'valid_until'    => $campaign['valid_until'],
+                'submitted_at'   => current_time('mysql'),
+            ]);
+
+            if ($inserted === false) {
+                throw new RuntimeException('Le dossier n’a pas pu être enregistré. Réessayez.');
+            }
+
+            $applicationId = (int) $wpdb->insert_id;
+
+            $this->freezeLines($applicationId, $quote);
+            $this->storeAnswers($applicationId, $answers);
+            $this->recordValidation($applicationId, 'submission', 'submitted', $userId);
+        } finally {
+            $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
-
-        $campaign = $this->campaignRow($campaignId);
-        $options  = $this->campaigns->options($campaignId);
-        $rules    = $this->campaigns->discountRules($campaignId);
-
-        if (!PaymentMethods::isOffered($paymentMethod)) {
-            throw new RuntimeException('Choisissez un mode de règlement.');
-        }
-
-        // Options automatiques appliquées, cases décochées ramenées à « non »,
-        // réponses étrangères au plan écartées : ce qui suit — contrôle des
-        // obligatoires, calcul, archivage — travaille sur le même jeu.
-        $answers = PricingEngine::resolveAnswers($plan, $answers, $options);
-
-        // L'état civil et les coordonnées valent réponse obligatoire : sans eux,
-        // le dossier ne produit pas de licence, et le bureau court après.
-        $missing = ApplicantIdentity::missing($userId)
-            + $this->missingRequired($plan, $options, $answers);
-
-        if ($missing !== []) {
-            throw new IncompleteApplication($missing);
-        }
-
-        // Le prix qui fait foi est recalculé ici, jamais celui posté par le
-        // navigateur.
-        $quote = $this->pricing->calculate($plan, $answers, $options, $rules);
-
-        $wpdb->insert("{$this->prefix}applications", [
-            'reference'      => $this->nextReference(),
-            'user_id'        => $userId,
-            'campaign_id'    => $campaignId,
-            'plan_id'        => $plan->id,
-            'status'         => self::STATUS_AWAITING_PAYMENT,
-            'total_amount'   => $quote->total(),
-            'payment_method' => $paymentMethod,
-            'valid_from'     => $campaign['valid_from'],
-            'valid_until'    => $campaign['valid_until'],
-            'submitted_at'   => current_time('mysql'),
-        ]);
-
-        $applicationId = (int) $wpdb->insert_id;
-
-        $this->freezeLines($applicationId, $quote);
-        $this->storeAnswers($applicationId, $answers);
-        $this->recordValidation($applicationId, 'submission', 'submitted', $userId);
 
         Audit::log('membership.submitted', 'application', $applicationId, [
             'plan'  => $plan->slug,

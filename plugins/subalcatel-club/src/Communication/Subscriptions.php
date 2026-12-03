@@ -248,8 +248,8 @@ final class Subscriptions
 
     public static function handleUnsubscribe(): void
     {
-        $userId = isset($_GET['user']) ? absint($_GET['user']) : 0;
-        $token  = isset($_GET['token']) ? sanitize_text_field(wp_unslash($_GET['token'])) : '';
+        $userId = isset($_REQUEST['user']) ? absint($_REQUEST['user']) : 0;
+        $token  = isset($_REQUEST['token']) ? sanitize_text_field(wp_unslash($_REQUEST['token'])) : '';
 
         $expected = (string) get_user_meta($userId, self::META_TOKEN, true);
 
@@ -257,6 +257,30 @@ final class Subscriptions
         // laisse deviner le jeton octet par octet.
         if ($userId === 0 || $expected === '' || !hash_equals($expected, $token)) {
             wp_die('Ce lien de désabonnement n’est plus valable.', 'Lien invalide', ['response' => 403]);
+        }
+
+        // L'ouverture du lien ne fait que demander confirmation : les filtres
+        // des messageries d'entreprise visitent chaque lien d'un courriel pour
+        // l'analyser, et désabonnaient l'adhérent sans qu'il ait rien cliqué.
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            wp_die(
+                '<h1>Se désabonner</h1>'
+                . '<p>Vous ne recevrez plus les communications générales du club.</p>'
+                . sprintf(
+                    '<form method="post" action="%s">'
+                    . '<input type="hidden" name="action" value="%s">'
+                    . '<input type="hidden" name="user" value="%d">'
+                    . '<input type="hidden" name="token" value="%s">'
+                    . '<p><button type="submit">Confirmer le désabonnement</button></p></form>',
+                    esc_url(admin_url('admin-post.php')),
+                    esc_attr(self::ACTION_UNSUBSCRIBE),
+                    $userId,
+                    esc_attr($token)
+                )
+                . sprintf('<p><a href="%s">Retour au site</a></p>', esc_url(home_url('/'))),
+                'Désabonnement',
+                ['response' => 200]
+            );
         }
 
         self::unsubscribe($userId, 'lien');

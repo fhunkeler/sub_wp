@@ -75,21 +75,6 @@ final class CampaignRepository
     }
 
     /**
-     * @return array<string, mixed>|null
-     */
-    public function campaignBySlug(string $slug): ?array
-    {
-        global $wpdb;
-
-        $row = $wpdb->get_row(
-            $wpdb->prepare("SELECT * FROM {$this->prefix}campaigns WHERE slug = %s", $slug),
-            ARRAY_A
-        );
-
-        return $row ?: null;
-    }
-
-    /**
      * @return list<Plan>
      */
     public function plans(int $campaignId): array

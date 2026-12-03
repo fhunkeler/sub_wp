@@ -25,13 +25,6 @@ use Subalcatel\Club\Support\Decision;
 final class EligibilityPolicy
 {
     /**
-     * Le membre a-t-il une adhésion active à cette date ?
-     *
-     * À FAIRE (phase 4) : interroger sub_membership_applications. Tant que le
-     * module Adhésions n'existe pas, on s'appuie sur une méta posée à la main,
-     * ce qui permet de développer et démontrer les événements sans attendre.
-     */
-    /**
      * Le compte a-t-il été validé par le bureau ?
      *
      * C'est la toute première porte. N'importe qui peut créer un compte — c'est
@@ -43,6 +36,12 @@ final class EligibilityPolicy
         return AccountApproval::decisionFor($userId);
     }
 
+    /**
+     * Le membre a-t-il une adhésion active à cette date ?
+     *
+     * Lit `sub_membership_valid_until`, que l'activation d'un dossier pose
+     * sur le compte ({@see \Subalcatel\Club\Membership\ApplicationService}).
+     */
     public function hasActiveMembership(int $userId, ?string $onDate = null): Decision
     {
         $onDate ??= current_time('Y-m-d');
@@ -323,11 +322,6 @@ final class EligibilityPolicy
     public function isAutonomousDiver(int $userId): bool
     {
         return DiveLevels::hasFlag($userId, DiveLevels::FLAG_AUTONOMOUS);
-    }
-
-    public function isInstructor(int $userId): bool
-    {
-        return DiveLevels::hasFlag($userId, DiveLevels::FLAG_INSTRUCTOR);
     }
 
     public function isDiveLeader(int $userId): bool

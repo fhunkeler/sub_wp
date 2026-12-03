@@ -340,6 +340,17 @@ final class MembershipForm
         $userId   = get_current_user_id();
         $redirect = wp_get_referer() ?: home_url('/');
 
+        // Le jeton du formulaire reste valable jusqu'à un jour : un formulaire
+        // ouvert la veille de la clôture déposait encore le lendemain, sur une
+        // campagne fermée et à ses anciens tarifs.
+        if ((int) ((new CampaignRepository())->openCampaign()['id'] ?? 0) !== $campaignId) {
+            wp_safe_redirect(add_query_arg(
+                ['sub_error' => rawurlencode('Cette campagne d’adhésion n’est plus ouverte.')],
+                $redirect
+            ));
+            exit;
+        }
+
         $planSlug = isset($_POST['plan']) ? sanitize_key(wp_unslash($_POST['plan'])) : '';
         $payment  = isset($_POST['payment_method'])
             ? sanitize_key(wp_unslash($_POST['payment_method']))

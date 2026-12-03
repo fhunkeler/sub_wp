@@ -67,18 +67,6 @@ final class CustomGroups
         return $id;
     }
 
-    public static function rename(int $groupId, string $label, string $description): void
-    {
-        global $wpdb;
-
-        // Le slug ne bouge pas : des envois programmés peuvent s'y référer.
-        $wpdb->update(
-            "{$wpdb->prefix}sub_mailing_groups",
-            ['label' => trim($label), 'description' => $description],
-            ['id' => $groupId]
-        );
-    }
-
     public static function delete(int $groupId): void
     {
         global $wpdb;

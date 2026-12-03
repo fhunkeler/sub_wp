@@ -213,6 +213,18 @@ $check('… et garde l’assemblée générale', in_array($assemblee, $auP1, tru
 
 $check('Le bureau voit sa propre réunion', in_array($bureau, $annonces($office), true));
 
+// L'abonnement iCal suivait sa propre requête, sans ce filtre : le flux
+// « Agenda du club » de n'importe quel adhérent listait les réunions du bureau.
+$flux = static function (int $userId): array {
+    $method = new ReflectionMethod(\Subalcatel\Club\Events\IcalFeed::class, 'clubEvents');
+
+    return array_map('intval', array_column($method->invoke(null, $userId), 'id'));
+};
+
+$check('Le flux iCal d’un membre tait la réunion du bureau', !in_array($bureau, $flux($p1), true));
+$check('… et garde l’assemblée générale', in_array($assemblee, $flux($p1), true));
+$check('Le flux iCal du bureau la contient', in_array($bureau, $flux($office), true));
+
 // --- Ménage ------------------------------------------------------------------
 global $wpdb;
 foreach ($wpdb->get_col($wpdb->prepare(

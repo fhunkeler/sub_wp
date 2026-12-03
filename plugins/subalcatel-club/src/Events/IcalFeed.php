@@ -22,7 +22,6 @@ use Subalcatel\Club\Support\Audit;
 final class IcalFeed
 {
     public const ACTION       = 'sub_ical';
-    public const ACTION_EVENT = 'sub_ical_event';
     public const ACTION_RESET = 'sub_ical_reset';
 
     public const FEED_CLUB          = 'club';
@@ -35,10 +34,8 @@ final class IcalFeed
 
     public static function register(): void
     {
-        foreach ([self::ACTION, self::ACTION_EVENT] as $action) {
-            add_action('admin_post_' . $action, [self::class, 'handle']);
-            add_action('admin_post_nopriv_' . $action, [self::class, 'handle']);
-        }
+        add_action('admin_post_' . self::ACTION, [self::class, 'handle']);
+        add_action('admin_post_nopriv_' . self::ACTION, [self::class, 'handle']);
 
         add_action('admin_post_' . self::ACTION_RESET, [self::class, 'handleReset']);
     }
@@ -87,22 +84,9 @@ final class IcalFeed
         return preg_replace('#^https?://#', 'webcal://', self::feedUrl($userId, $feed)) ?? '';
     }
 
-    public static function eventUrl(int $eventId): string
-    {
-        return add_query_arg(
-            ['action' => self::ACTION_EVENT, 'event' => $eventId],
-            admin_url('admin-post.php')
-        );
-    }
 
     public static function handle(): void
     {
-        $action = isset($_GET['action']) ? sanitize_key(wp_unslash($_GET['action'])) : '';
-
-        if ($action === self::ACTION_EVENT) {
-            self::serveEvent();
-        }
-
         $userId = isset($_GET['user']) ? absint($_GET['user']) : 0;
         $token  = isset($_GET['token']) ? sanitize_text_field(wp_unslash($_GET['token'])) : '';
         $feed   = isset($_GET['feed']) ? sanitize_key(wp_unslash($_GET['feed'])) : self::FEED_CLUB;
@@ -121,7 +105,7 @@ final class IcalFeed
 
         $events = $feed === self::FEED_REGISTRATIONS
             ? self::registrationsOf($userId)
-            : self::clubEvents();
+            : self::clubEvents($userId);
 
         self::serve(
             $feed === self::FEED_REGISTRATIONS ? 'Mes sorties — Sub Alcatel' : 'Agenda Sub Alcatel',
@@ -134,29 +118,9 @@ final class IcalFeed
     }
 
     /**
-     * Un événement isolé, téléchargé depuis sa fiche.
-     */
-    private static function serveEvent(): never
-    {
-        $eventId = isset($_GET['event']) ? absint($_GET['event']) : 0;
-        $event   = (new EventService())->find($eventId);
-
-        if ($event === null || $event['status'] !== 'published') {
-            self::deny();
-        }
-
-        self::serve(
-            (string) $event['title'],
-            '',
-            [$event],
-            sanitize_title((string) $event['title']) . '.ics'
-        );
-    }
-
-    /**
      * @return list<array<string, mixed>>
      */
-    private static function clubEvents(): array
+    private static function clubEvents(int $userId): array
     {
         global $wpdb;
 
@@ -164,12 +128,21 @@ final class IcalFeed
         // l'impression d'un club sans passé quand on regarde la semaine écoulée.
         $since = gmdate('Y-m-d H:i:s', strtotime('-1 month'));
 
-        return $wpdb->get_results($wpdb->prepare(
+        $events = $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM {$wpdb->prefix}sub_events
              WHERE status = 'published' AND starts_at >= %s
              ORDER BY starts_at ASC LIMIT 500",
             $since
         ), ARRAY_A) ?: [];
+
+        // La même règle que l'agenda du site : une réunion du bureau ne sort
+        // pas du bureau, pas même par un abonnement de calendrier.
+        $service = new EventService();
+
+        return array_values(array_filter(
+            $events,
+            static fn (array $event): bool => $service->mayView($event, $userId)
+        ));
     }
 
     /**

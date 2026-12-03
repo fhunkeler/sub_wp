@@ -75,4 +75,30 @@
 		document.fonts.ready.then( reserver );
 	}
 	mettreAJour();
+
+	// Sur tablette, rien ne survole : toucher « Mon espace » suivait le lien
+	// sans jamais montrer le sous-menu, que seule la petite flèche ouvrait
+	// (retour d'un adhérent sur iPad, 03/12/2026). Le premier toucher ouvre
+	// donc le sous-menu, le second suit le lien. Le menu plein écran du
+	// téléphone montre déjà tout : il n'est pas concerné.
+	var tactile = window.matchMedia( '(hover: none)' );
+
+	entete.addEventListener( 'click', function ( evenement ) {
+		if ( ! tactile.matches ) {
+			return;
+		}
+
+		var lien = evenement.target.closest( '.has-child > a.wp-block-navigation-item__content' );
+		if ( ! lien || lien.closest( '.is-menu-open' ) ) {
+			return;
+		}
+
+		var bouton = lien.parentElement.querySelector( ':scope > .wp-block-navigation-submenu__toggle' );
+		if ( ! bouton || bouton.getAttribute( 'aria-expanded' ) === 'true' ) {
+			return;
+		}
+
+		evenement.preventDefault();
+		bouton.click();
+	} );
 } )();

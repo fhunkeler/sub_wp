@@ -167,7 +167,34 @@ $check('Le jeton est propre au compte',
 $check('Le jeton est stable', Subscriptions::token($leader) === Subscriptions::token($leader),
     'sinon un lien envoyé hier ne marcherait plus');
 
-Subscriptions::unsubscribe($leader, 'lien');
+// Le lien suivi sans formulaire — ce que font les filtres des messageries
+// d'entreprise — ne doit que demander confirmation.
+$follow = static function (string $method) use ($url): void {
+    parse_str((string) wp_parse_url($url, PHP_URL_QUERY), $query);
+    $_GET = $method === 'GET' ? $query : [];
+    $_POST = $method === 'POST' ? $query : [];
+    $_REQUEST = $query;
+    $_SERVER['REQUEST_METHOD'] = $method;
+
+    $stop = static fn () => static function (): never { throw new RuntimeException('wp_die'); };
+    add_filter('wp_die_handler', $stop, 99);
+
+    try {
+        Subscriptions::handleUnsubscribe();
+    } catch (RuntimeException) {
+        // wp_die() termine la réponse, ici comme là-bas.
+    } finally {
+        remove_filter('wp_die_handler', $stop, 99);
+        $_GET = $_POST = $_REQUEST = [];
+    }
+};
+
+$wasSubscribed = Subscriptions::isSubscribed($leader);
+$follow('GET');
+$check('Ouvrir le lien ne désabonne pas', $wasSubscribed && Subscriptions::isSubscribed($leader),
+    'un filtre de messagerie le visite sans que l’adhérent clique');
+
+$follow('POST');
 
 $check('Désabonné', !Subscriptions::isSubscribed($leader));
 $check('Retiré des destinataires',

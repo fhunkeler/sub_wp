@@ -117,6 +117,28 @@ try {
 $check('Le dossier en cours se retrouve depuis le compte',
     (int) ($service->currentFor($member, $campaignId)['id'] ?? 0) === $applicationId);
 
+// Un double clic : la seconde requête arrive pendant que la première tient
+// le verrou. Une autre connexion MySQL le prend ici à sa place.
+global $wpdb;
+$racer = $makeUser('sub_member');
+sub_test_complete_identity($racer);
+$other = new wpdb(DB_USER, DB_PASSWORD, DB_NAME, DB_HOST);
+$lock  = $wpdb->prefix . 'sub_application_' . $racer;
+$other->get_var($other->prepare('SELECT GET_LOCK(%s, 0)', $lock));
+
+try {
+    $service->submit($racer, $campaignId, 'plongee', $answers, 'cheque');
+    $check('Un dépôt concurrent attend son tour, puis renonce', false);
+} catch (RuntimeException $e) {
+    $check('Un dépôt concurrent attend son tour, puis renonce',
+        str_contains($e->getMessage(), 'déjà en cours'), $e->getMessage());
+}
+
+$other->get_var($other->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+$service->submit($racer, $campaignId, 'plongee', $answers, 'cheque');
+$check('Le verrou est rendu après le dépôt',
+    (int) $other->get_var($other->prepare('SELECT IS_FREE_LOCK(%s)', $lock)) === 1);
+
 // --- Annulation -------------------------------------------------------------
 echo "\n--- Annulation ---\n";
 
@@ -248,7 +270,7 @@ $check('Journal d’audit alimenté', $audits >= 3, "{$audits} entrées");
 
 // --- Nettoyage ----------------------------------------------------------------
 require_once ABSPATH . 'wp-admin/includes/user.php';
-foreach ([$member, $treasurer, $intruder, $encadrant, $incomplete, $quitter] as $id) {
+foreach ([$member, $treasurer, $intruder, $encadrant, $incomplete, $quitter, $racer] as $id) {
     wp_delete_user($id);
 }
 

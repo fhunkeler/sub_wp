@@ -165,6 +165,13 @@
 	}
 
 	form.addEventListener('change', refresh);
+	// Un second clic pendant l'envoi déposait un second dossier. Le serveur
+	// le refuse aussi ; ceci évite à l'adhérent un message d'erreur inutile.
+	form.addEventListener('submit', function () {
+		form.querySelectorAll('button[type="submit"]').forEach(function (button) {
+			button.disabled = true;
+		});
+	});
 	watchSecondaryEmail();
 	refresh();
 })();

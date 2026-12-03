@@ -536,12 +536,15 @@ final class MemberDashboard
     private static function renderShortcuts(): void
     {
         $links = [
-            Pages::AGENDA        => ['Agenda du club', 'agenda'],
-            Pages::MEMBERSHIP    => ['Mon adhésion', 'adhesion'],
-            Pages::REGISTRATIONS => ['Mes inscriptions', 'inscriptions'],
-            Pages::WRITE_TO_CLUB => ['Écrire au club', 'ecrire'],
-            Pages::MY_DOCUMENTS  => ['Mes documents', 'documents'],
-            Pages::PROFILE       => ['Mon profil', 'profil'],
+            Pages::AGENDA         => ['Agenda du club', 'agenda'],
+            Pages::MEMBERSHIP     => ['Mon adhésion', 'adhesion'],
+            Pages::REGISTRATIONS  => ['Mes inscriptions', 'inscriptions'],
+            Pages::WRITE_TO_CLUB  => ['Écrire au club', 'ecrire'],
+            // « Mes documents » se lisait comme la bibliothèque du club : un
+            // adhérent y cherchait le planning piscine sans le trouver.
+            Pages::CLUB_DOCUMENTS => ['Documents du club', 'documents'],
+            Pages::MY_DOCUMENTS   => ['Mon certificat', 'certificat'],
+            Pages::PROFILE        => ['Mon profil', 'profil'],
         ];
         ?>
         <nav class="sub-shortcuts" aria-label="Rubriques de l’espace membre">

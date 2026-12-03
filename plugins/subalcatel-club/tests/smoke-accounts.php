@@ -215,6 +215,22 @@ $check('Son compte ne se modifie pas depuis le site pour autant',
     !Roles::isClubAccount($mixte),
     'deux questions distinctes : appartenir au club, et être modifiable ici');
 
+// --- Saisie reprise après une erreur d'inscription ---------------------------
+echo "\n--- Reprise de la saisie ---\n";
+
+// Nom et courriel voyageaient dans l'adresse de la page : ils attendent
+// désormais côté serveur, sous une clé qui ne dit rien.
+set_transient('sub_signup_retry_cleessai', [
+    'first_name' => 'Anne', 'last_name' => 'Le Gall', 'email' => 'anne@subalcatel.test',
+], 60);
+$_GET['sub_retry'] = 'cleessai';
+$old = new ReflectionMethod(\Subalcatel\Club\Identity\Frontend\SignupForm::class, 'old');
+
+$check('La saisie revient dans le formulaire',
+    $old->invoke(null, 'email') === 'anne@subalcatel.test' && $old->invoke(null, 'last_name') === 'Le Gall');
+$check('… pour un seul affichage', get_transient('sub_signup_retry_cleessai') === false);
+unset($_GET['sub_retry']);
+
 // --- Nettoyage ----------------------------------------------------------------
 require_once ABSPATH . 'wp-admin/includes/user.php';
 

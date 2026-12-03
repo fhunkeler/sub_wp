@@ -287,43 +287,6 @@ final class EventService
     }
 
     /**
-     * Les membres à qui l'encadrement d'un type peut être confié.
-     *
-     * Vide pour un type qui n'exige rien : il n'y a alors personne à désigner,
-     * l'organisateur suffit.
-     *
-     * @param array<string, mixed> $type
-     * @return list<array{id: int, name: string}>
-     */
-    public function eligibleLeaders(array $type): array
-    {
-        $needsLeader     = (int) $type['requires_dive_leader'] === 1;
-        $needsAutonomous = (int) $type['requires_autonomous'] === 1;
-
-        if (!$needsLeader && !$needsAutonomous) {
-            return [];
-        }
-
-        $found = [];
-
-        foreach (get_users(['fields' => ['ID', 'display_name'], 'orderby' => 'display_name']) as $user) {
-            $id = (int) $user->ID;
-
-            if ($needsLeader && !$this->policy->isDiveLeader($id)) {
-                continue;
-            }
-
-            if ($needsAutonomous && !$this->policy->isAutonomousDiver($id)) {
-                continue;
-            }
-
-            $found[] = ['id' => $id, 'name' => (string) $user->display_name];
-        }
-
-        return $found;
-    }
-
-    /**
      * Tous les membres qui peuvent encadrer, avec leur qualité.
      *
      * Une seule liste pour le formulaire, où le type se choisit après : c'est

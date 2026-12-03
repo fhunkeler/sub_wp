@@ -34,22 +34,6 @@ final class Quote
     }
 
     /**
-     * Somme des lignes d'un type donné : 'plan', 'option' ou 'discount'.
-     */
-    public function subtotal(string $type): float
-    {
-        $total = 0.0;
-
-        foreach ($this->lines as $line) {
-            if ($line->type === $type) {
-                $total += $line->amount;
-            }
-        }
-
-        return round($total, 2);
-    }
-
-    /**
      * Rendu texte du détail, utilisé par les tests et les exports.
      */
     public function toText(): string

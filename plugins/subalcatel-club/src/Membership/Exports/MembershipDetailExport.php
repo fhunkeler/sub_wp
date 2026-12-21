@@ -53,7 +53,7 @@ final class MembershipDetailExport extends Export
      *
      * @var list<string>
      */
-    private const REPORTED_STATUSES = [
+    public const REPORTED_STATUSES = [
         ApplicationService::STATUS_AWAITING_PAYMENT,
         ApplicationService::STATUS_PAYMENT_CONFIRMED,
         ApplicationService::STATUS_ACTIVE,

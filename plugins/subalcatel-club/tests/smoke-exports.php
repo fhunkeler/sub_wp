@@ -296,6 +296,18 @@ $nap  = $byUsername['mrenard_test'] ?? null;
 $check('Le dossier Plongée figure dans l’export', $dive !== null);
 $check('Le dossier NAP figure dans l’export', $nap !== null);
 
+// La liste des adhérents, restreinte à la saison : les dossiers soumis, avec
+// leur état, et le niveau par défaut quand la fiche n'en porte pas.
+$seasonRows = [];
+foreach ($members->rows(['campaign_id' => $bureauCampaignId]) as $row) {
+    $seasonRows[$row[2]] = $row;
+}
+$check('Adhérents de la saison : les deux dossiers non refusés', count($seasonRows) === 2, count($seasonRows) . ' ligne(s)');
+$check('Dossier validé : « Active »', ($seasonRows['pcabon.test@subalcatel.test'][6] ?? '') === 'Active');
+$check('Dossier payé non validé : « À valider (secrétariat) »',
+    ($seasonRows['mrenard.test@subalcatel.test'][6] ?? '') === 'À valider (secrétariat)');
+$check('Sans niveau sur la fiche : N0', ($seasonRows['mrenard.test@subalcatel.test'][4] ?? '') === 'N0');
+
 
 if ($dive !== null) {
     $check('category constante, comme dans l’ancien fichier',

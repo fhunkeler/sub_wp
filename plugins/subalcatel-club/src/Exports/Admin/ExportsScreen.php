@@ -68,7 +68,9 @@ final class ExportsScreen
                             <?php if ($export->key() === 'event-roster') : ?>
                                 <em>Depuis la liste des inscrits d’un événement.</em>
                             <?php elseif ($export->key() === 'membership-detail') : ?>
-                                <?php self::renderSeasonForm(); ?>
+                                <?php self::renderSeasonForm('membership-detail'); ?>
+                            <?php elseif ($export->key() === 'members') : ?>
+                                <?php self::renderSeasonForm('members', 'Tous les membres (état du jour)'); ?>
                             <?php else : ?>
                                 <?php foreach ([
                                     ExportRegistry::FORMAT_CSV  => 'CSV',
@@ -107,11 +109,11 @@ final class ExportsScreen
      * rendrait la précédente inaccessible — au moment précis où le trésorier
      * en a besoin pour boucler l'exercice.
      */
-    private static function renderSeasonForm(): void
+    private static function renderSeasonForm(string $exportKey, string $allLabel = ''): void
     {
         $campaigns = MembershipDetailExport::campaigns();
 
-        if ($campaigns === []) {
+        if ($campaigns === [] && $allLabel === '') {
             echo '<em>Aucune saison enregistrée.</em>';
 
             return;
@@ -119,11 +121,14 @@ final class ExportsScreen
         ?>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
             <input type="hidden" name="action" value="sub_export">
-            <input type="hidden" name="export" value="membership-detail">
+            <input type="hidden" name="export" value="<?php echo esc_attr($exportKey); ?>">
             <?php wp_nonce_field('sub_export'); ?>
 
-            <label class="screen-reader-text" for="sub-export-campaign">Saison</label>
-            <select name="campaign_id" id="sub-export-campaign" style="margin-bottom:6px;">
+            <label class="screen-reader-text" for="sub-export-campaign-<?php echo esc_attr($exportKey); ?>">Saison</label>
+            <select name="campaign_id" id="sub-export-campaign-<?php echo esc_attr($exportKey); ?>" style="margin-bottom:6px;">
+                <?php if ($allLabel !== '') : ?>
+                    <option value="0"><?php echo esc_html($allLabel); ?></option>
+                <?php endif; ?>
                 <?php foreach ($campaigns as $id => $title) : ?>
                     <option value="<?php echo (int) $id; ?>"><?php echo esc_html($title); ?></option>
                 <?php endforeach; ?>

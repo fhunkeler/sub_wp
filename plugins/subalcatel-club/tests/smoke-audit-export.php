@@ -15,6 +15,7 @@ require_once __DIR__ . '/helpers.php';
 use Subalcatel\Club\Exports\AuditLogExport;
 use Subalcatel\Club\Exports\CsvWriter;
 use Subalcatel\Club\Exports\ExportRegistry;
+use Subalcatel\Club\Site\Admin\SettingsScreen;
 use Subalcatel\Club\Support\Audit;
 
 global $wpdb;
@@ -101,6 +102,21 @@ $check('Un membre simple ne peut pas l’exporter', !$export->isAllowed((int) $p
 $check('Le bureau qui voit l’onglet « Journal » le peut',
     $export->capability() === 'sub_manage_event_types');
 $check('Il est tracé comme un export de données personnelles', $export->containsPersonalData());
+
+// --- Écran -------------------------------------------------------------------
+echo "\n--- Écran ---\n";
+
+// Rendu avec des entrées : les boutons d'export ne sont appelés que dans ce cas.
+wp_set_current_user(1);
+$_GET['audit_type'] = $etype;
+ob_start();
+SettingsScreen::renderAudit();
+$html = (string) ob_get_clean();
+unset($_GET['audit_type']);
+wp_set_current_user(0);
+
+$check('L’onglet « Journal » propose l’export', str_contains($html, 'Exporter en CSV'));
+$check('… et affiche les entrées', str_contains($html, 'phlemoigne@example.test'));
 
 // --- Nettoyage ---------------------------------------------------------------
 $wpdb->query($wpdb->prepare("DELETE FROM {$table} WHERE entity_type = %s", $etype));

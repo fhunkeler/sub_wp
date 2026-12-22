@@ -22,6 +22,7 @@ use WP_Term;
 use Subalcatel\Club\Ui\AdminUi;
 use Subalcatel\Club\Content\Admin\ClubDocumentsScreen;
 use Subalcatel\Club\Documents\Admin\DocumentsScreen;
+use Subalcatel\Club\Exports\Admin\ExportsScreen;
 use Subalcatel\Club\Security\Admin\LoginJournalScreen;
 use Subalcatel\Club\Maintenance\Admin\SiteStatusScreen;
 use Subalcatel\Club\Setup\Admin\UpdatesScreen;
